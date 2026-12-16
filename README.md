@@ -16,10 +16,16 @@ English | [简体中文](README.zh-CN.md)
 
 ## Why this skill exists
 
-Host agents are good at planning and editing, but every repository-wide read
-consumes their context window and burns premium model quota. Gemini Web offers a
-separate consumer quota pool, and GemLatch exposes it to local agents through
-Google's official Custom MCP Apps / Developer Mode.
+Host agents such as Antigravity have relatively limited quota, and
+repository-wide reading, repeated reviews, and second-opinion checks drain it
+quickly. Gemini Web (the consumer Gemini app) usually has a much larger quota
+pool with separate limits. This skill exists to move that context-heavy,
+read-only work onto Gemini Web so the scarce Antigravity/host-model quota stays
+available for planning, edits, and final verification.
+
+GemLatch exposes Gemini Web to local agents through Google's official Custom MCP
+Apps / Developer Mode. The two quota pools remain separate — this is deliberate
+offloading, not credential sharing or quota relaying.
 
 This repository packages that workflow as a **battle-tested, leak-safe Agent
 Skill**:

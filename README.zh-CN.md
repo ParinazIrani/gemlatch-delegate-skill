@@ -16,7 +16,9 @@
 
 ## 为什么做这个 Skill
 
-宿主 Agent 擅长规划和改代码，但每一次仓库级阅读都会吃掉上下文窗口，也会消耗昂贵的主力模型额度。Gemini 网页端有独立的消费级额度池，而 GemLatch 借助 Google 官方的 Custom MCP Apps / Developer Mode，把这部分额度接给本地 Agent 使用。
+**反重力（Antigravity）等宿主 Agent 的额度相对较少，仓库级阅读、反复评审和二次核对很快就会把额度消耗掉；而 Gemini 网页端（消费级 Gemini App）的额度通常多得多，限制也彼此独立。** 这个 Skill 就是为了把耗上下文的只读调研和代码评审挪到 Gemini 网页端，省下宝贵的反重力 / 宿主模型额度，留给规划、改代码和最终核对。
+
+GemLatch 借助 Google 官方的 Custom MCP Apps / Developer Mode，把 Gemini 网页端接给本地 Agent 使用。两边额度池仍然彼此独立——这里做的是有意的任务分流，不是凭据转接或额度代充。
 
 这个仓库把实际跑通的流程沉淀成一个**去敏、可移植、可直接分发的 Agent Skill**：
 
