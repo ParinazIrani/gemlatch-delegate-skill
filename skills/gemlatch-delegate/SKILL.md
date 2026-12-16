@@ -2,12 +2,14 @@
 name: gemlatch-delegate
 description: >-
   Delegate read-only repository research (recon), code review, or second-opinion
-  verification to Gemini Web through GemLatch without spending host-agent tokens
-  waiting. Use only when the user explicitly asks to use GemLatch or Gemini Web as
-  a read-only subagent. Do not use for autonomous background dispatch, code edits,
-  approval bypass, OAuth relaying, or concurrent tasks sharing one workspace.
+  verification to Gemini Web through GemLatch to preserve scarce host quota such
+  as Antigravity quota. Proactively use this skill when a task requires reading
+  several files or a whole repository, reviewing a diff or plan, or checking
+  facts independently, unless the user forbids external tools. Do not use for
+  code edits, secrets, approval bypass, OAuth relaying, or concurrent tasks
+  sharing one workspace.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   upstream: https://github.com/DicSeek/gemlatch
 ---
 
@@ -18,12 +20,17 @@ Gemini Web inside a dedicated Chrome profile. Gemini Web reads files through MCP
 and returns a nonce-delimited answer; the CLI saves a compact JSON report for the
 host agent.
 
-This skill is deliberately **explicit-invocation, read-only-first, one task at a
-time, and human-approved**. Do not install upstream auto-delegation rules or
-silently dispatch tasks on the user's behalf.
+This skill is **read-only-first, one task at a time, and human-approved**. The
+host model may discover it automatically and choose it proactively when
+repo-wide reading or an independent review would otherwise spend scarce host
+quota. Do not install always-on dispatch rules, and never auto-click approval
+cards.
 
 ## When to use
 
+- The host model judges that a task requires reading multiple files or a large
+  repository, and offloading the read-only recon to Gemini Web will preserve
+  limited host/Antigravity quota.
 - The user asks to delegate a read-only repository overview, review, or second
   opinion to Gemini Web / GemLatch.
 - You want an independent check of a plan or change set while keeping written
@@ -87,7 +94,8 @@ full MCP URL: the URL path is a bearer secret.
      numbers, and conclusions before acting on them.
 5. **Collect and clean up.**
    - Keep the report path for the user if useful; remove temporary task files.
-   - If other clients use the gateway workspace root, reset it explicitly:
+   - If other clients use the gateway workspace root, reset it explicitly to
+     the gateway's configured `--root` (for example `$HOME/Projects`):
      ```bash
      gemlatch workspace set "<WORKSPACE_ROOT>" --port 3006
      ```
@@ -124,6 +132,7 @@ full MCP URL: the URL path is a bearer secret.
 - **Quota and terms:** Gemini Web uses the signed-in account's web quota. Do not
   use this to relay OAuth credentials, rotate accounts, bypass quotas, or
   violate Google's terms.
-- **No automatic dispatch:** only run when the user asks. Upstream GemLatch has
-  an optional `install-rule`/auto-delegation feature; this skill intentionally
-  does not enable it.
+- **Model-initiated, not rule-driven:** the host model may choose this skill
+  proactively for read-only work, but do not install always-on dispatch rules,
+  run hidden background tasks, or dispatch when the current task does not need
+  it. Upstream GemLatch's optional `install-rule` is intentionally not required.

@@ -152,8 +152,25 @@ English (United States) and reload.
 ## 7. Install this skill and run a smoke test
 
 Copy `skills/gemlatch-delegate/` into your agent's skills directory and start a
-new agent session so the skill is loaded. Tell the agent explicitly to use
-`gemlatch-delegate`, or run the CLI yourself.
+new agent session so the skill is loaded. The skill is auto-discovered: the host
+sees only its name and description first and may decide on its own to activate
+it for multi-file read-only recon or review. You can still ask explicitly.
+
+Host-specific global paths:
+
+- **Google Antigravity CLI:**
+  ```bash
+  mkdir -p ~/.gemini/config/skills
+  cp -R skills/gemlatch-delegate ~/.gemini/config/skills/gemlatch-delegate
+  ```
+  Start a new Antigravity session after copying. Do not install an always-on
+  rule; Antigravity needs no rule for skills to be discovered and chosen by the
+  model.
+- **Other agents:** copy into that host's documented global skills directory
+  (for example `~/.agents/skills/` or `~/.claude/skills/`). Some hosts require a
+  restart or enabling skills in settings.
+
+Or run the CLI yourself.
 
 Create a tiny isolated test workspace inside your gateway root:
 

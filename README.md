@@ -30,7 +30,9 @@ offloading, not credential sharing or quota relaying.
 This repository packages that workflow as a **battle-tested, leak-safe Agent
 Skill**:
 
-- **Explicit invocation only** — nothing runs unless the user asks for it.
+- **Model-discovered, not rule-driven** — hosts can auto-discover the skill and
+  choose it when repo-wide read-only recon or review is useful; no always-on
+  background dispatch.
 - **Read-only first** — `recon` and `review` templates for research and
   independent review; no accidental edits.
 - **One task at a time** — avoids workspace races on a single gateway.
@@ -133,7 +135,9 @@ flowchart LR
 
 ## Using it with an agent
 
-Ask explicitly in your agent chat:
+When the skill is installed in the host's skills directory, a capable host agent
+can discover it and choose it automatically for multi-file recon or review. You
+can also ask explicitly:
 
 > Use the `gemlatch-delegate` skill to do a read-only review of
 > `<PROJECT_DIR>`, focusing on `<area>`. Do not modify any files. Verify its
@@ -196,7 +200,7 @@ See [`SECURITY.md`](SECURITY.md) for reporting and secret-handling guidance.
 
 | Choice | Rationale |
 | --- | --- |
-| Explicit invocation, no global rule | Prevents surprise background calls and noisy quota usage |
+| Model-discovered, no always-on rule | Lets the host choose it for read-only recon/review without forced background calls |
 | Serial tasks | One gateway workspace; concurrent delegates can collide |
 | Read-only templates | Keeps the subagent in an advisory role; host owns edits |
 | `--task-file` for long prompts | Avoids shell quoting bugs and makes tasks reviewable |

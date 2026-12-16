@@ -81,11 +81,16 @@ may appear after login; if Gemini itself is signed in and shows the account,
 dismiss the interstitial without changing credentials. Do not automate captcha
 or security prompts; ask the user.
 
-### Skill not loaded by the host agent
+### Skill not loaded or not auto-discovered by the host agent
 
 Copy the `gemlatch-delegate/` folder into the host's skills directory and start a
-new session. Some hosts require enabling skills or a restart. Verify the agent's
-skill list shows `gemlatch-delegate`.
+new session. For Google Antigravity, the global path is
+`~/.gemini/config/skills/gemlatch-delegate/SKILL.md`. Some hosts require enabling
+skills or a restart. Verify the agent's skill list shows `gemlatch-delegate`.
+Skills are progressively disclosed: the host may activate this skill on its own
+for read-only recon or review, but it will not always do so. Do not add an
+always-on rule just to force it; ask explicitly if you want it used for a
+specific task.
 
 ### Workspace or concurrency issues
 
