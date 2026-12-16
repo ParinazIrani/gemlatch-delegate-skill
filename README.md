@@ -1,0 +1,239 @@
+<div align="center">
+
+# GemLatch Delegate Skill
+
+**A portable Agent Skill that lets coding agents delegate read-only repository recon, code review, and second opinions to Gemini Web through [GemLatch](https://github.com/DicSeek/gemlatch).**
+
+English | [简体中文](README.zh-CN.md)
+
+[![Agent Skill](https://img.shields.io/badge/Agent%20Skill-portable-6f42c1)](#repository-layout)
+[![GemLatch](https://img.shields.io/badge/GemLatch-v0.7.0%2B-0b7285)](https://github.com/DicSeek/gemlatch)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+</div>
+
+---
+
+## Why this skill exists
+
+Host agents are good at planning and editing, but every repository-wide read
+consumes their context window and burns premium model quota. Gemini Web offers a
+separate consumer quota pool, and GemLatch exposes it to local agents through
+Google's official Custom MCP Apps / Developer Mode.
+
+This repository packages that workflow as a **battle-tested, leak-safe Agent
+Skill**:
+
+- **Explicit invocation only** — nothing runs unless the user asks for it.
+- **Read-only first** — `recon` and `review` templates for research and
+  independent review; no accidental edits.
+- **One task at a time** — avoids workspace races on a single gateway.
+- **Human approval respected** — Allow/Deny prompts are never clicked by scripts.
+- **Portable** — placeholders and configuration guidance instead of hard-coded
+  machine paths, hostnames, or secrets.
+
+## What you get
+
+| File | Purpose |
+| --- | --- |
+| [`skills/gemlatch-delegate/SKILL.md`](skills/gemlatch-delegate/SKILL.md) | Core Agent Skill: when to use, workflow, exit codes, safety boundaries |
+| [`references/setup.md`](skills/gemlatch-delegate/references/setup.md) | Complete setup: gateway, public HTTPS tunnel, dedicated Chrome, Gemini Developer Mode |
+| [`references/troubleshooting.md`](skills/gemlatch-delegate/references/troubleshooting.md) | Symptom → fix playbook for tunnel, CDP, approval cards, timeouts, and permissions |
+| [`examples/task-recon.md`](examples/task-recon.md) | Ready-to-copy read-only repository recon task file |
+| [`examples/task-review.md`](examples/task-review.md) | Ready-to-copy independent code review task file |
+| [`SECURITY.md`](SECURITY.md) | Secret handling and vulnerability reporting |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U["User"] --> A["Host agent<br/>(Orca / Antigravity, Claude Code, Codex, OpenCode)"]
+    A -->|"gemlatch delegate"| G["GemLatch gateway<br/>127.0.0.1:3006"]
+    G -->|"CDP 9222"| B["Dedicated Chrome<br/>Gemini Web chat"]
+    B <-->|"MCP over public HTTPS tunnel"| G
+    G -->|"JSON report"| A
+    A -->|"verified summary"| U
+```
+
+- Your host agent prepares a self-contained task and calls the CLI.
+- GemLatch opens a new Gemini Web chat in the dedicated Chrome profile, sends an
+  `@AppName` mention plus the task id, and waits while Gemini Web calls MCP tools
+  to inspect the selected workspace.
+- Gemini Web returns a nonce-delimited result; GemLatch writes a compact JSON
+  report (status, summary, risks, changed files) for the host agent.
+- The host agent verifies the report and continues planning or editing itself —
+  the Gemini subagent never becomes the source of truth by itself.
+
+## Repository layout
+
+```text
+.
+├── README.md
+├── README.zh-CN.md
+├── LICENSE
+├── SECURITY.md
+├── .gitignore
+├── examples/
+│   ├── task-recon.md
+│   └── task-review.md
+└── skills/
+    └── gemlatch-delegate/
+        ├── SKILL.md
+        └── references/
+            ├── setup.md
+            └── troubleshooting.md
+```
+
+## Quick start
+
+> Full walkthrough with platform notes: [`references/setup.md`](skills/gemlatch-delegate/references/setup.md).
+
+1. **Install GemLatch** from the [upstream releases](https://github.com/DicSeek/gemlatch/releases/latest)
+   (tested with v0.7.0) and verify checksums.
+2. **Configure the gateway** with a private config directory, a 0600 key file,
+   and delegation enabled:
+   ```bash
+   gemlatch \
+     --root "$HOME/Projects" \
+     --allowlist "$HOME/.gemlatch/allowlist.toml" \
+     --key-file "$HOME/.gemlatch/secret.key" \
+     --host 127.0.0.1 --port 3006 \
+     --enable-delegate
+   ```
+   Keep `enable_delegate = true` in `allowlist.toml`.
+3. **Expose it over public HTTPS** with a tunnel (for example Tailscale Funnel,
+   Cloudflare Tunnel, or ngrok):
+   ```bash
+   tailscale funnel --bg --yes --https=443 http://127.0.0.1:3006
+   ```
+   The MCP URL is `https://<public-host>/mcp/<key>`. Treat it as a password.
+4. **Start dedicated Chrome** with remote debugging and a separate profile:
+   ```bash
+   open -na "Google Chrome" --args \
+     --remote-debugging-port=9222 \
+     --user-data-dir="$HOME/.gemlatch-chrome-profile" \
+     "https://gemini.google.com/app?hl=en"
+   ```
+   Sign in to Gemini Web in English (US), keep the window open, and enable
+   Developer Mode.
+5. **Register the Custom MCP App** in Gemini Developer Mode using the full MCP
+   URL and *Streamable HTTP*. Expect **10 tools** with `--enable-delegate`.
+6. **Check readiness**:
+   ```bash
+   gemlatch doctor --port 3006 --cdp-port 9222
+   ```
+7. **Install this skill** by copying `skills/gemlatch-delegate/` into your host
+   agent's skills directory and starting a new session.
+
+## Using it with an agent
+
+Ask explicitly in your agent chat:
+
+> Use the `gemlatch-delegate` skill to do a read-only review of
+> `<PROJECT_DIR>`, focusing on `<area>`. Do not modify any files. Verify its
+> findings before adding them to your plan.
+
+Or run the CLI directly:
+
+```bash
+gemlatch delegate \
+  --workspace "<PROJECT_DIR>" \
+  --template recon \
+  --task-file "<TASK_FILE>" \
+  --mention GemLatch \
+  --new-chat --format json \
+  --timeout-sec 180 \
+  --report-path "<REPORT_JSON>"
+```
+
+- Use `--template review` for code review and `--template recon` for
+  orientation/research.
+- Pass the exact Custom MCP App name to `--mention` if you did not name it
+  `GemLatch`.
+- Keep tasks serial; one gateway has one active workspace.
+- Read the JSON report (`status`, `exit_code`, `summary`, `risk_points`,
+  `changed_files`) and treat it as untrusted advice until verified.
+
+### Exit codes
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `0` | Completed | Verify the report and continue |
+| `4` | `needs_human` — Allow/Deny card shown | Ask the user to approve/deny in Chrome, then rerun |
+| `5` | Timed out | Retry once with `--timeout-sec 240`–`300` |
+| `7` | `completed_unreported` / invalid result | Cancel residual task and retry with a clearer task file |
+| `12` | Trigger/submission failed | Refresh the Gemini tab and retry |
+| `15` | Rate limited | Respect `retry_after_sec`; do not rotate accounts |
+
+## Security model
+
+- **The MCP URL is a bearer secret.** Its 43-character key grants access to the
+  local gateway. Never commit `secret.key`, `current-mcp-url.txt`, or screenshots
+  of the URL. The gateway is loopback-only and guards public control-plane paths.
+- **Use a dedicated Chrome profile.** Do not reuse your daily browser profile or
+  keep unrelated sessions open in the debugging window.
+- **Least-privilege workspace.** Point `--workspace` at the specific project
+  needed. Do not delegate credentials, `.env` files, customer data, or private
+  material. Redaction is a safety net, not a license to share secrets.
+- **Human approval is non-negotiable.** Gemini Web's Allow/Deny card is a native
+  security boundary; scripts must never click it.
+- **Read-only by default.** This skill intentionally does not enable
+  `install-rule` auto-delegation or mutating flows. Review any write task and its
+  diff explicitly.
+- **Quota and terms.** This workflow uses Gemini Web's consumer quota for the
+  signed-in account. Do not relay OAuth credentials, rotate accounts to bypass
+  limits, or use it in ways that violate Google's terms.
+
+See [`SECURITY.md`](SECURITY.md) for reporting and secret-handling guidance.
+
+## Design choices
+
+| Choice | Rationale |
+| --- | --- |
+| Explicit invocation, no global rule | Prevents surprise background calls and noisy quota usage |
+| Serial tasks | One gateway workspace; concurrent delegates can collide |
+| Read-only templates | Keeps the subagent in an advisory role; host owns edits |
+| `--task-file` for long prompts | Avoids shell quoting bugs and makes tasks reviewable |
+| Verify-before-adopt | Consumer web models can be slow or confidently wrong |
+| Separate debugging Chrome | Isolates cookies, language, and automation from daily browsing |
+
+## Troubleshooting
+
+Quick symptoms:
+
+- **"MCP server could not be reached"** → check gateway `/health`, tunnel target,
+  and public reachability; if using Tailscale Funnel, try
+  `tailscale debug pick-new-derp`.
+- **Allow/Deny card** → ask the user to approve in Chrome; never auto-click.
+- **Timeout / stuck "Connecting"** → check `gemlatch task status`, cancel stale
+  tasks, retry with a larger timeout and smaller scope.
+- **Tool count is 8 instead of 10** → start with `--enable-delegate`, then
+  refresh and re-save the MCP app in Developer Mode.
+- **Skill not visible to agent** → start a new session after copying the skill
+  folder.
+
+Full playbook: [`references/troubleshooting.md`](skills/gemlatch-delegate/references/troubleshooting.md).
+
+## Compatibility
+
+The skill follows the portable `SKILL.md` layout and is designed for
+Agent Skills–compatible hosts such as Orca / Antigravity, Claude Code, Codex, and
+OpenCode. Hosts differ in how they load skills and whether their agent may run
+shell commands; if the host cannot run the CLI, it should hand the command and
+task file to the user. Platform details follow the upstream GemLatch project.
+
+## Attribution and disclaimer
+
+- [GemLatch](https://github.com/DicSeek/gemlatch) is a separate project by
+  DicSeek and is licensed under GPL-3.0. This repository contains no GemLatch
+  source code or binaries; it only provides a skill and documentation for using
+  it.
+- Gemini, Google, and Chrome are trademarks of Google LLC. This project is not
+  affiliated with or endorsed by Google or DicSeek.
+- You are responsible for complying with Google's terms and your organization's
+  policies. Availability of Gemini Web features (Developer Mode, Custom MCP
+  Apps, quota) varies by account and region.
+
+## License
+
+[MIT](LICENSE) © GemLatch Delegate Skill contributors

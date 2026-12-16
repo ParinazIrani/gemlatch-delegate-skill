@@ -1,0 +1,22 @@
+.DS_Store
+Thumbs.db
+
+# Local secrets and runtime state
+.env
+.env.*
+secret.key
+current-mcp-url.txt
+.runtime/
+.mcp-trash/
+reports/
+
+# Logs and scratch output
+*.log
+*.report.json
+gemlatch-report.json
+
+# Editor / tooling
+.idea/
+.vscode/
+node_modules/
+__pycache__/

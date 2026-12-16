@@ -1,0 +1,193 @@
+<div align="center">
+
+# GemLatch Delegate Skill（中文）
+
+**一个可移植的 Agent Skill：让编程 Agent 通过 [GemLatch](https://github.com/DicSeek/gemlatch) 把只读仓库调研、代码评审和独立复核委派给 Gemini 网页端。**
+
+[English](README.md) | 简体中文
+
+[![Agent Skill](https://img.shields.io/badge/Agent%20Skill-portable-6f42c1)](#仓库结构)
+[![GemLatch](https://img.shields.io/badge/GemLatch-v0.7.0%2B-0b7285)](https://github.com/DicSeek/gemlatch)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+</div>
+
+---
+
+## 为什么做这个 Skill
+
+宿主 Agent 擅长规划和改代码，但每一次仓库级阅读都会吃掉上下文窗口，也会消耗昂贵的主力模型额度。Gemini 网页端有独立的消费级额度池，而 GemLatch 借助 Google 官方的 Custom MCP Apps / Developer Mode，把这部分额度接给本地 Agent 使用。
+
+这个仓库把实际跑通的流程沉淀成一个**去敏、可移植、可直接分发的 Agent Skill**：
+
+- **显式调用**：用户不开口，不自动派单。
+- **只读优先**：内置 `recon` / `review` 模板，调研、评审不碰文件。
+- **一次一个任务**：避免单网关的 workspace 并发冲突。
+- **尊重人工审批**：Gemini 的 Allow/Deny 卡片永远不交给脚本代点。
+- **可移植**：只用占位符和配置说明，不包含任何个人路径、主机名、账号或密钥。
+
+## 仓库内容
+
+| 文件 | 用途 |
+| --- | --- |
+| [`skills/gemlatch-delegate/SKILL.md`](skills/gemlatch-delegate/SKILL.md) | 核心 Skill：适用场景、流程、退出码、安全边界 |
+| [`references/setup.md`](skills/gemlatch-delegate/references/setup.md) | 完整部署：网关、公网 HTTPS 隧道、专用 Chrome、Gemini Developer Mode |
+| [`references/troubleshooting.md`](skills/gemlatch-delegate/references/troubleshooting.md) | 故障排查：隧道、CDP、审批卡、超时、权限 |
+| [`examples/task-recon.md`](examples/task-recon.md) | 可直接复制使用的只读调研任务文件 |
+| [`examples/task-review.md`](examples/task-review.md) | 可直接复制使用的独立代码评审任务文件 |
+| [`SECURITY.md`](SECURITY.md) | 密钥处理与漏洞报告说明 |
+
+## 架构
+
+```mermaid
+flowchart LR
+    U["用户"] --> A["宿主 Agent<br/>（Orca / Antigravity、Claude Code、Codex、OpenCode）"]
+    A -->|"gemlatch delegate"| G["GemLatch 网关<br/>127.0.0.1:3006"]
+    G -->|"CDP 9222"| B["专用 Chrome<br/>Gemini 网页端对话"]
+    B <-->|"经公网 HTTPS 隧道的 MCP"| G
+    G -->|"JSON 报告"| A
+    A -->|"核对后的结论"| U
+```
+
+- 宿主 Agent 写一份自包含的任务描述，然后调用 CLI。
+- GemLatch 在专用 Chrome 里新开一个 Gemini 网页对话，发送 `@应用名` 和任务 id；Gemini 通过 MCP 工具读指定 workspace 里的文件。
+- Gemini 用 nonce 定界符返回结果，GemLatch 生成紧凑 JSON 报告（状态、摘要、风险、改动文件）交给宿主。
+- 宿主 Agent 核对报告后再继续规划或改代码——Gemini 只是顾问，不直接当最终事实来源。
+
+## 仓库结构
+
+```text
+.
+├── README.md
+├── README.zh-CN.md
+├── LICENSE
+├── SECURITY.md
+├── .gitignore
+├── examples/
+│   ├── task-recon.md
+│   └── task-review.md
+└── skills/
+    └── gemlatch-delegate/
+        ├── SKILL.md
+        └── references/
+            ├── setup.md
+            └── troubleshooting.md
+```
+
+## 快速开始
+
+> 完整部署步骤和平台说明见 [`references/setup.md`](skills/gemlatch-delegate/references/setup.md)。
+
+1. **安装 GemLatch**：从[上游 Releases](https://github.com/DicSeek/gemlatch/releases/latest) 下载对应平台包（已按 v0.7.0 验证），并校验 `SHA256SUMS`。
+2. **配置网关**：使用独立配置目录、权限 0600 的密钥文件，并开启 delegate：
+   ```bash
+   gemlatch \
+     --root "$HOME/Projects" \
+     --allowlist "$HOME/.gemlatch/allowlist.toml" \
+     --key-file "$HOME/.gemlatch/secret.key" \
+     --host 127.0.0.1 --port 3006 \
+     --enable-delegate
+   ```
+   在 `allowlist.toml` 中设置 `enable_delegate = true`。
+3. **暴露公网 HTTPS**：任选隧道（Tailscale Funnel、Cloudflare Tunnel、ngrok 等）：
+   ```bash
+   tailscale funnel --bg --yes --https=443 http://127.0.0.1:3006
+   ```
+   MCP 地址形如 `https://<公网域名>/mcp/<key>`，**把完整 URL 当密码保管**。
+4. **启动专用 Chrome**：开启远程调试并使用独立 profile：
+   ```bash
+   open -na "Google Chrome" --args \
+     --remote-debugging-port=9222 \
+     --user-data-dir="$HOME/.gemlatch-chrome-profile" \
+     "https://gemini.google.com/app?hl=en"
+   ```
+   登录 Gemini 网页端，把 Google 账号语言设为 English (United States)，保持窗口开启，并打开 Developer Mode。
+5. **注册 Custom MCP App**：在 Gemini Developer Mode 中填入完整 MCP URL，选择 *Streamable HTTP*。使用 `--enable-delegate` 时应看到 **10 个工具**。
+6. **就绪检查**：
+   ```bash
+   gemlatch doctor --port 3006 --cdp-port 9222
+   ```
+7. **安装 Skill**：把 `skills/gemlatch-delegate/` 复制到宿主 Agent 的 skills 目录，并新开一个会话。
+
+## 在 Agent 对话里怎么用
+
+直接明确地说：
+
+> 用 `gemlatch-delegate` Skill，对 `<项目目录>` 做一次只读评审，重点看 `<模块>`。不要修改任何文件，拿到结果后先核对，再纳入你的计划。
+
+或者手动执行 CLI：
+
+```bash
+gemlatch delegate \
+  --workspace "<PROJECT_DIR>" \
+  --template recon \
+  --task-file "<TASK_FILE>" \
+  --mention GemLatch \
+  --new-chat --format json \
+  --timeout-sec 180 \
+  --report-path "<REPORT_JSON>"
+```
+
+- 代码评审用 `--template review`，调研/项目速览用 `--template recon`。
+- 如果你的 Custom MCP App 不叫 `GemLatch`，把真实名称传给 `--mention`。
+- 一次只跑一个任务：单个网关只有一个全局 workspace。
+- 读取 JSON 报告里的 `status`、`exit_code`、`summary`、`risk_points`、`changed_files`，核对后再采用。
+
+### 退出码
+
+| 退出码 | 含义 | 处理 |
+| --- | --- | --- |
+| `0` | 完成 | 核对报告，继续 |
+| `4` | `needs_human`，出现 Allow/Deny 卡片 | 让用户到 Chrome 里审批，然后重新发起任务 |
+| `5` | 超时 | 用 `--timeout-sec 240`~`300` 重试一次 |
+| `7` | `completed_unreported` / 结果格式无效 | 取消残留任务，换更清晰的任务文件重试 |
+| `12` | 触发/提交失败 | 刷新 Gemini 页面后重试 |
+| `15` | 触发限流 | 遵守 `retry_after_sec`，不要轮换账号 |
+
+## 安全模型
+
+- **MCP URL 是 Bearer 密钥**：路径里的 43 位 key 可以访问本地网关。不要把 `secret.key`、`current-mcp-url.txt` 或含完整 URL 的截图提交到仓库。网关只监听本机回环地址，并对公网控制面路径做保护。
+- **独立 Chrome Profile**：不要复用日常浏览器配置，也不要在调试窗口里做无关登录。
+- **最小权限 workspace**：`--workspace` 只指向当前需要的项目；不要委派密钥、`.env`、客户数据或未公开材料。自动脱敏只是兜底，不是允许把秘密交给第三方 AI 的理由。
+- **人工审批不可绕过**：Allow/Deny 卡片是 Google 原生安全边界，脚本不得代点。
+- **默认只读**：本 Skill 故意不开启上游的 `install-rule` 自动派单，也不默认做写任务；写任务必须由用户明确要求并人工检查 diff。
+- **额度与条款**：走的是已登录账号的 Gemini 网页端额度。不要用它转接 OAuth 凭据、轮换账号绕过限额，或违反 Google 服务条款。
+
+更多说明见 [`SECURITY.md`](SECURITY.md)。
+
+## 设计取舍
+
+| 选择 | 原因 |
+| --- | --- |
+| 显式调用、不装全局规则 | 避免莫名其妙的后台调用和额度消耗 |
+| 串行任务 | 单网关单 workspace，并发会互相干扰 |
+| 只读模板 | Gemini 只做顾问，改代码权留给宿主 Agent |
+| 长任务用 `--task-file` | 避免 shell 引号问题，任务也可审阅 |
+| 先核对再采用 | 网页端模型可能慢，也可能自信地答错 |
+| 专用调试 Chrome | 与日常浏览的 cookie、语言、自动化隔离 |
+
+## 故障排查
+
+常见症状：
+
+- **提示 MCP server could not be reached** → 检查网关 `/health`、隧道目标、公网可达性；Tailscale Funnel 下可试 `tailscale debug pick-new-derp`。
+- **弹出 Allow/Deny 卡片** → 让用户在 Chrome 里点允许，绝不自动代点。
+- **超时 / 一直 Connecting** → 查看 `gemlatch task status`，取消残留任务，缩小范围并加大超时后重试。
+- **工具数是 8 而不是 10** → 用 `--enable-delegate` 启动，然后在 Developer Mode 刷新并重新保存 MCP App。
+- **Agent 看不到 Skill** → 复制目录后新开会话。
+
+完整排查手册：[`references/troubleshooting.md`](skills/gemlatch-delegate/references/troubleshooting.md)。
+
+## 兼容性
+
+本 Skill 采用通用的 `SKILL.md` 目录结构，面向支持 Agent Skills 的宿主，例如 Orca / Antigravity、Claude Code、Codex、OpenCode 等。各宿主加载 Skill、授予 shell 权限的方式不同；如果宿主不能执行命令，应把命令和任务文件交给用户代跑。平台细节以上游 GemLatch 项目为准。
+
+## 来源与声明
+
+- [GemLatch](https://github.com/DicSeek/gemlatch) 是 DicSeek 的独立项目，使用 GPL-3.0 许可证。本仓库不包含 GemLatch 的源代码或二进制文件，只提供使用它的 Skill 与文档。
+- Gemini、Google、Chrome 是 Google LLC 的商标。本项目与 Google、DicSeek 均无关联，也未获其背书。
+- 使用本流程时请自行遵守 Google 的服务条款及所在组织政策。Gemini 网页端功能（Developer Mode、Custom MCP Apps、额度）的可用性因账号和地区而异。
+
+## License
+
+[MIT](LICENSE) © GemLatch Delegate Skill contributors
