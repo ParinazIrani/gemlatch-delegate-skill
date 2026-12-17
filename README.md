@@ -2,7 +2,7 @@
 
 # GemLatch Delegate Skill
 
-**A portable Agent Skill that lets coding agents delegate read-only repository recon, code review, and second opinions to Gemini Web through [GemLatch](https://github.com/DicSeek/gemlatch).**
+**A portable Agent Skill that lets coding agents delegate read-only repository recon, code review, planning, and second opinions to Gemini Web through [GemLatch](https://github.com/DicSeek/gemlatch).**
 
 English | [简体中文](README.zh-CN.md)
 
@@ -33,6 +33,10 @@ Skill**:
 - **Model-discovered, not rule-driven** — hosts can auto-discover the skill and
   choose it when repo-wide read-only recon or review is useful; no always-on
   background dispatch.
+- **Any host model** — Antigravity, DeepSeek/pi workers, Codex, Claude Code,
+  OpenCode, or any host with shell access can call the same CLI.
+- **Optional plan-first handoff** — Gemini Web can propose a read-only plan;
+  the executing model verifies it against the repository before editing.
 - **Read-only first** — `recon` and `review` templates for research and
   independent review; no accidental edits.
 - **One task at a time** — avoids workspace races on a single gateway.
@@ -49,13 +53,14 @@ Skill**:
 | [`references/troubleshooting.md`](skills/gemlatch-delegate/references/troubleshooting.md) | Symptom → fix playbook for tunnel, CDP, approval cards, timeouts, and permissions |
 | [`examples/task-recon.md`](examples/task-recon.md) | Ready-to-copy read-only repository recon task file |
 | [`examples/task-review.md`](examples/task-review.md) | Ready-to-copy independent code review task file |
+| [`examples/task-plan.md`](examples/task-plan.md) | Ready-to-copy read-only planning task file for a verify-then-execute handoff |
 | [`SECURITY.md`](SECURITY.md) | Secret handling and vulnerability reporting |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    U["User"] --> A["Host agent<br/>(Orca / Antigravity, Claude Code, Codex, OpenCode)"]
+    U["User"] --> A["Host agent or worker<br/>(Antigravity, DeepSeek/pi, Codex, Claude Code, OpenCode)"]
     A -->|"gemlatch delegate"| G["GemLatch gateway<br/>127.0.0.1:3006"]
     G -->|"CDP 9222"| B["Dedicated Chrome<br/>Gemini Web chat"]
     B <-->|"MCP over public HTTPS tunnel"| G
@@ -82,6 +87,7 @@ flowchart LR
 ├── SECURITY.md
 ├── .gitignore
 ├── examples/
+│   ├── task-plan.md
 │   ├── task-recon.md
 │   └── task-review.md
 └── skills/
@@ -164,6 +170,49 @@ gemlatch delegate \
 - Read the JSON report (`status`, `exit_code`, `summary`, `risk_points`,
   `changed_files`) and treat it as untrusted advice until verified.
 
+### Calling from DeepSeek, Codex, or worker agents
+
+GemLatch is host-agnostic: DeepSeek/pi workers, Codex, Claude Code, OpenCode,
+and Orca workers use the same `gemlatch delegate` command as Antigravity; no
+per-host MCP setup is needed. The caller only needs shell access. If the host
+does not auto-load skills, include the explicit read-only delegation request in
+the worker prompt.
+
+- **Sandbox root matters:** check `/health` for `root`. Worker worktrees are
+  often outside the gateway root (for example outside `$HOME/Projects`). Do not
+  widen the root to your home directory; either run the delegate from the
+  orchestrator against a checkout inside the root and pass the report to the
+  worker, or configure a deliberate narrow root containing the worktree.
+- **Serialize every caller:** one gateway has one active workspace and one
+  Gemini Web browser session. Use an external queue/lock across all agents and
+  workers; do not pass `--concurrent` or dispatch a second task before the first
+  returns.
+- **Stop at human boundaries:** a worker must report exit code 4 (Allow/Deny
+  card), 5, 7, or 12 to the orchestrator and stop; it must not click approval
+  cards or add `--allow-write`/`--force`.
+
+### Plan with Gemini Web, verify, then execute
+
+For larger tasks where Gemini Web should act as the planning consultant for a
+DeepSeek/Codex/host-model executor:
+
+1. Write a self-contained task from
+   [`examples/task-plan.md`](examples/task-plan.md) and run it with
+   `--template recon` (there is no `plan` template flag). Require read-only
+   output: assumptions, ordered steps with files/symbols, risks, open questions,
+   and verification commands.
+2. The executing model must **check the plan against the repository** first:
+   verify files and symbols exist, constraints and acceptance criteria are
+   covered, test commands are real, and no destructive/out-of-scope or secret
+   access is requested.
+3. Revise or reject a wrong plan with concrete evidence; never execute an
+   unverified plan. The host model performs all edits, tests, and commits.
+4. Optionally run a separate read-only `--template review` pass afterward and
+   verify its findings before accepting them.
+
+Existing `recon` and `review` workflows remain unchanged; planning is opt-in for
+work that benefits from a stronger read-only second model.
+
 ### Exit codes
 
 | Code | Meaning | What to do |
@@ -201,10 +250,11 @@ See [`SECURITY.md`](SECURITY.md) for reporting and secret-handling guidance.
 | Choice | Rationale |
 | --- | --- |
 | Model-discovered, no always-on rule | Lets the host choose it for read-only recon/review without forced background calls |
-| Serial tasks | One gateway workspace; concurrent delegates can collide |
+| Serial tasks | One gateway workspace and browser session; concurrent delegates across any hosts can collide |
 | Read-only templates | Keeps the subagent in an advisory role; host owns edits |
 | `--task-file` for long prompts | Avoids shell quoting bugs and makes tasks reviewable |
 | Verify-before-adopt | Consumer web models can be slow or confidently wrong |
+| Web plans, host verifies, host executes | Stronger web model contributes planning without gaining write access |
 | Separate debugging Chrome | Isolates cookies, language, and automation from daily browsing |
 
 ## Troubleshooting
@@ -228,9 +278,10 @@ Full playbook: [`references/troubleshooting.md`](skills/gemlatch-delegate/refere
 
 The skill follows the portable `SKILL.md` layout and is designed for
 Agent Skills–compatible hosts such as Orca / Antigravity, Claude Code, Codex, and
-OpenCode. Hosts differ in how they load skills and whether their agent may run
-shell commands; if the host cannot run the CLI, it should hand the command and
-task file to the user. Platform details follow the upstream GemLatch project.
+OpenCode. DeepSeek/pi workers, Codex, and other shell-capable hosts use the same CLI;
+hosts differ in how they load skills and whether their agent may run shell
+commands. If the host cannot run the CLI, it should hand the command and task
+file to the user. Platform details follow the upstream GemLatch project.
 
 ## Attribution and disclaimer
 

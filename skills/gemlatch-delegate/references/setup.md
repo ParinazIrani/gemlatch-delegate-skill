@@ -183,3 +183,34 @@ printf '# Smoke test\nRead hello.py when asked.\n' > "$HOME/Projects/gemlatch-sm
 Run a read-only recon with a 180–300 second timeout. Inspect the JSON report and
 confirm `exit_code=0`, `changed_files=[]`, and a truthful summary. Remove the
 smoke workspace afterward.
+
+## 8. Calling from DeepSeek, Codex, and worker agents
+
+GemLatch is host-agnostic: any agent or worker with shell access can run
+`gemlatch delegate` against the same gateway. No extra MCP registration is
+needed per host.
+
+- **Install the skill** into that host's skills directory (for example
+  `~/.agents/skills/gemlatch-delegate/` for shared Agent Skills hosts, or the
+  host's documented path), and start a new session. If the host/worker does not
+  auto-load skills, put the explicit read-only delegation instruction in the
+  worker prompt and pass the absolute `gemlatch` path if it is not on `PATH`.
+- **Check the sandbox root.** The gateway only serves paths under its configured
+  `--root` (check `/health`). Orca/worker worktrees may live outside
+  `$HOME/Projects`. Do not widen the root to your home directory. Either run the
+  delegate from the orchestrator against a checkout inside the gateway root and
+  pass the JSON report to the worker, or point the gateway at a deliberate narrow
+  root that contains the worktree.
+- **Serialize across all callers.** One gateway has one global workspace and one
+  Gemini Web browser session. A worker and an Antigravity session must not
+  delegate at the same time; use an external lock/queue and reset the workspace
+  after each task.
+- **Plan-first loop (optional).** For larger tasks, run a read-only planning task
+  (see `examples/task-plan.md`) with `--template recon`, then have the executing
+  host model verify the plan against the repository before editing anything.
+  Reject or revise plans that reference missing files, omit acceptance criteria,
+  or request out-of-scope/secret access. The host model owns edits and tests.
+- **Human boundaries still apply.** Workers must stop and report on exit code 4
+  (Allow/Deny card), 5 (timeout), 7 (unreported result), or 12 (trigger failure);
+  they must never auto-click approval cards or pass `--allow-write`,
+  `--force`, or `--concurrent`.

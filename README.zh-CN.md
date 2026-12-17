@@ -2,7 +2,7 @@
 
 # GemLatch Delegate Skill（中文）
 
-**一个可移植的 Agent Skill：让编程 Agent 通过 [GemLatch](https://github.com/DicSeek/gemlatch) 把只读仓库调研、代码评审和独立复核委派给 Gemini 网页端。**
+**一个可移植的 Agent Skill：让编程 Agent 通过 [GemLatch](https://github.com/DicSeek/gemlatch) 把只读仓库调研、代码评审、方案规划与独立复核委派给 Gemini 网页端。**
 
 [English](README.md) | 简体中文
 
@@ -23,6 +23,8 @@ GemLatch 借助 Google 官方的 Custom MCP Apps / Developer Mode，把 Gemini �
 这个仓库把实际跑通的流程沉淀成一个**去敏、可移植、可直接分发的 Agent Skill**：
 
 - **自动发现、模型自主决定**：宿主 Agent 可以发现该 Skill，在需要多文件只读调研或评审时自行选用；不安装 always-on 规则，不做强制后台派单。
+- **任意宿主模型都能调用**：Antigravity、DeepSeek/pi worker、Codex、Claude Code、OpenCode 等有 shell 权限的宿主共用同一套 CLI。
+- **可选「先规划再执行」**：Gemini 网页端只读出方案，执行模型先对照仓库核对，再自己动手改代码。
 - **只读优先**：内置 `recon` / `review` 模板，调研、评审不碰文件。
 - **一次一个任务**：避免单网关的 workspace 并发冲突。
 - **尊重人工审批**：Gemini 的 Allow/Deny 卡片永远不交给脚本代点。
@@ -37,13 +39,14 @@ GemLatch 借助 Google 官方的 Custom MCP Apps / Developer Mode，把 Gemini �
 | [`references/troubleshooting.md`](skills/gemlatch-delegate/references/troubleshooting.md) | 故障排查：隧道、CDP、审批卡、超时、权限 |
 | [`examples/task-recon.md`](examples/task-recon.md) | 可直接复制使用的只读调研任务文件 |
 | [`examples/task-review.md`](examples/task-review.md) | 可直接复制使用的独立代码评审任务文件 |
+| [`examples/task-plan.md`](examples/task-plan.md) | 可直接复制使用的只读规划任务文件，用于「先核对再执行」流程 |
 | [`SECURITY.md`](SECURITY.md) | 密钥处理与漏洞报告说明 |
 
 ## 架构
 
 ```mermaid
 flowchart LR
-    U["用户"] --> A["宿主 Agent<br/>（Orca / Antigravity、Claude Code、Codex、OpenCode）"]
+    U["用户"] --> A["宿主 Agent / Worker<br/>（Antigravity、DeepSeek/pi、Codex、Claude Code、OpenCode）"]
     A -->|"gemlatch delegate"| G["GemLatch 网关<br/>127.0.0.1:3006"]
     G -->|"CDP 9222"| B["专用 Chrome<br/>Gemini 网页端对话"]
     B <-->|"经公网 HTTPS 隧道的 MCP"| G
@@ -66,6 +69,7 @@ flowchart LR
 ├── SECURITY.md
 ├── .gitignore
 ├── examples/
+│   ├── task-plan.md
 │   ├── task-recon.md
 │   └── task-review.md
 └── skills/
@@ -135,6 +139,23 @@ gemlatch delegate \
 - 一次只跑一个任务：单个网关只有一个全局 workspace。
 - 读取 JSON 报告里的 `status`、`exit_code`、`summary`、`risk_points`、`changed_files`，核对后再采用。
 
+### 让 DeepSeek、Codex 或 worker 调用
+
+GemLatch 与宿主模型无关：DeepSeek/pi worker、Codex、Claude Code、OpenCode、Orca worker 都能用和反重力相同的 `gemlatch delegate` 命令，不需要给每个宿主单独接 MCP；宿主只要能执行 shell 命令即可。如果宿主不会自动加载 Skill，在派工 prompt 里明确写清只读委派要求即可。
+
+- **注意沙箱根目录**：先看 `/health` 里的 `root`。worker 的 worktree 往往不在网关 root 下（例如不在 `$HOME/Projects`）。不要为了方便把 root 放大到整个 home 目录；可以让编排层针对 root 内的项目目录跑完规划、把 JSON 报告交给 worker，或专门配置一个包含该 worktree 的窄 root。
+- **所有调用方串行**：一个网关只有一个全局 workspace 和一个 Gemini 网页端会话。多个 Agent/worker 要配外部队列或锁，不能 `--concurrent`，也不能在上一个任务返回前派下一个；结束后重置 workspace。
+- **遇到人工边界就停**：worker 在退出码 4（Allow/Deny 审批卡）、5、7、12 时必须停止并上报编排层；绝不能用脚本点审批卡，也不能自己加 `--allow-write`/`--force`。
+
+### 先让 Gemini 网页端规划，再核对执行
+
+适合中大型任务、现有 `recon`/`review` 流程不变：
+
+1. 按 [`examples/task-plan.md`](examples/task-plan.md) 写自包含任务，仍然使用 `--template recon`（CLI 没有单独的 `plan` 模板）。要求只读输出：假设、按文件/符号列出的步骤、风险、待确认问题和验证命令。
+2. 执行模型（例如 DeepSeek worker）先对照仓库检查：涉及的文件和符号是否真的存在、约束和验收标准有没有遗漏、测试命令是否有效、有没有破坏性/越界操作或敏感信息访问。
+3. 有错误或不完整就带证据退回修改或自己修正；不要执行未核对的计划。所有改动、测试和提交都由宿主模型完成。
+4. 需要的话，执行完再跑一次只读 `--template review`，同样是先核对再采纳。
+
 ### 退出码
 
 | 退出码 | 含义 | 处理 |
@@ -162,10 +183,11 @@ gemlatch delegate \
 | 选择 | 原因 |
 | --- | --- |
 | 自动发现、不装 always-on 规则 | 让宿主在只读调研/评审时自行选用，同时避免强制后台调用 |
-| 串行任务 | 单网关单 workspace，并发会互相干扰 |
+| 串行任务 | 单网关单 workspace + 浏览器会话，跨宿主的并发会互相干扰 |
 | 只读模板 | Gemini 只做顾问，改代码权留给宿主 Agent |
 | 长任务用 `--task-file` | 避免 shell 引号问题，任务也可审阅 |
 | 先核对再采用 | 网页端模型可能慢，也可能自信地答错 |
+| 网页端规划、宿主核对并执行 | 发挥更强模型的规划能力，同时不给它写权限 |
 | 专用调试 Chrome | 与日常浏览的 cookie、语言、自动化隔离 |
 
 ## 故障排查
@@ -182,7 +204,7 @@ gemlatch delegate \
 
 ## 兼容性
 
-本 Skill 采用通用的 `SKILL.md` 目录结构，面向支持 Agent Skills 的宿主，例如 Orca / Antigravity、Claude Code、Codex、OpenCode 等。各宿主加载 Skill、授予 shell 权限的方式不同；如果宿主不能执行命令，应把命令和任务文件交给用户代跑。平台细节以上游 GemLatch 项目为准。
+本 Skill 采用通用的 `SKILL.md` 目录结构，面向支持 Agent Skills 的宿主，例如 Orca / Antigravity、Claude Code、Codex、OpenCode 等。DeepSeek/pi worker、Codex 等能执行 shell 的宿主共用同一套 CLI；各宿主加载 Skill、授予 shell 权限的方式不同。如果宿主不能执行命令，应把命令和任务文件交给用户代跑。平台细节以上游 GemLatch 项目为准。
 
 ## 来源与声明
 

@@ -107,3 +107,26 @@ gemlatch workspace set "<WORKSPACE_ROOT>" --port 3006
 
 Back off and keep tasks small. Do not rotate accounts or relay credentials to
 work around limits.
+
+### A worker or another host cannot read the workspace
+
+Check `curl --noproxy '*' -fsS http://127.0.0.1:3006/health` for `root` and
+`fs_mode`. Worker worktrees are often outside the gateway's sandbox root. Run the
+delegate from the orchestrator against a path inside the gateway root, or
+configure a deliberate narrow root that includes the worktree. Do not point the
+root at the entire home directory.
+
+### Two workers or agents collide
+
+One gateway allows one active task and one global workspace. Serialize calls
+across every host with an external queue or lock, inspect `gemlatch task status
+--port 3006`, cancel stale tasks, and reset the workspace to the gateway root
+before the next caller.
+
+### A proposed plan is wrong or incomplete
+
+Treat the JSON report as untrusted advice. Before executing, verify every
+referenced file and symbol exists, constraints and acceptance criteria are
+covered, and no destructive or out-of-scope commands are included. Ask for one
+focused revision with concrete repository evidence or correct the plan locally;
+never execute an unverified plan or let it expand permissions.
